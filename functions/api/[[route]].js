@@ -19,13 +19,15 @@ async function isAuthed(request, env) {
   return safeEq(sig, await hmac(env.SESSION_SECRET, exp));
 }
 
-function cleanAndroidLink(category, value) {
-  if (category !== "Android App") return "";
+function cleanProjectLink(category, field, value) {
+  const validField = category === "Android App" ? "androidLink" : category === "Website" ? "websiteLink" : category === "Endpoint Management" ? "endpointLink" : "";
+  if (field !== validField) return "";
   const raw = String(value || "").trim();
   if (!raw) return "";
   try {
     const url = new URL(raw);
-    if (url.protocol !== "https:" || !/^([a-z0-9-]+\.)*(play\.google\.com|play\.google\.com\.store)$/.test(url.hostname)) return null;
+    if (url.protocol !== "https:" || !url.hostname || url.username || url.password) return null;
+    if (field === "androidLink" && !/^([a-z0-9-]+\.)*(play\.google\.com|play\.google\.com\.store)$/.test(url.hostname)) return null;
     return url.href.slice(0, 500);
   } catch { return null; }
 }
@@ -56,7 +58,7 @@ export async function onRequest({ request, env, params }) {
     return json({ ok: true }, 200, { "set-cookie": `session=${exp}.${await hmac(s, exp)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=43200` });
   }
 
-  if (route === "logout" && method === "POST") return json({ ok: true }, 200, { "set-cookie": "session=; HttpHttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" });
+  if (route === "logout" && method === "POST") return json({ ok: true }, 200, { "set-cookie": "session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" });
   if (route === "me" && method === "GET") return json({ admin: await isAuthed(request, env) });
 
   if (!(await isAuthed(request, env))) return json({ error: "Unauthorized" }, 401);
@@ -79,16 +81,22 @@ export async function onRequest({ request, env, params }) {
     const clean = [];
     for (const p of list) {
       const category = String(p.category || "Other").slice(0, 40);
-      const androidLink = cleanAndroidLink(category, p.androidLink);
+      const androidLink = cleanProjectLink(category, "androidLink", p.androidLink);
+      const websiteLink = cleanProjectLink(category, "websiteLink", p.websiteLink);
+      const endpointLink = cleanProjectLink(category, "endpointLink", p.endpointLink);
       if (androidLink === null) return json({ error: "Enter a valid Google Play Store HTTPS link" }, 400);
+      if (websiteLink === null) return json({ error: "Enter a valid website HTTPS link" }, 400);
+      if (endpointLink === null) return json({ error: "Enter a valid endpoint management HTTPS link" }, 400);
       clean.push({
         id: String(p.id || crypto.randomUUID()).slice(0, 64),
         name: String(p.name || "").slice(0, 120),
         category,
         androidLink,
+        websiteLink,
+        endpointLink,
         description: String(p.description || "").slice(0, 1000),
         slide: p.slide !== false,
-        photos: (Array.isArray(p.photos) ? p.photos : []).filter(u => /^\/api\/img\/[\w.-]+$/.test(u)).slice(0, 30)
+        photos: (Array.isArray(p.photos) ? p.photos : []).filter(u => /^\/api\/img\/[\w.-]+$/.test(u)).slice(0, 30)
       });
     }
 

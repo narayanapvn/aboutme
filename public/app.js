@@ -20,7 +20,7 @@
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(u); c.toBlob(b => b ? res(b) : rej(new Error("Image error")), "image/jpeg", .82);
     };
-    img.onerror = () => rej(new Error("Not a valid image")); img.src = u;
+    img.onerror = () => { URL.revokeObjectURL(u); rej(new Error("Not a valid image")); }; img.src = u;
   });
 
   /* ---------- hero slider ---------- */
@@ -30,14 +30,9 @@
     projects.filter(p => p.slide !== false && p.photos?.length).forEach(p =>
       p.photos.slice(0, 4).forEach(ph => slides.push({ img: ph, title: esc(p.name) }))
     );
-
     if (!slides.length) {
-      $("slides").innerHTML = "";
-      $("dots").innerHTML = "";
-      clearInterval(timer);
-      return;
+      $("slides").innerHTML = ""; $("dots").innerHTML = ""; clearInterval(timer); return;
     }
-
     $("slides").innerHTML = slides.map((s, i) => `
       <div class="slide ${i === 0 ? "on" : ""}" style="background-image:url('${esc(s.img)}')">
         <div class="txt"><h1>${s.title}</h1></div>
@@ -55,16 +50,24 @@
   function auto() { clearInterval(timer); timer = setInterval(() => go(idx + 1), 5500); }
   $("next").onclick = () => { go(idx + 1); auto(); };
   $("prev").onclick = () => { go(idx - 1); auto(); };
-  $("dots").onclick = e => { if (e.target.dataset.i) { go(+e.target.dataset.i); auto(); } };
+  $("dots").onclick = e => { if (e.target.dataset.i !== undefined) { go(+e.target.dataset.i); auto(); } };
 
-  /* ---------- grid ---------- */
+  /* ---------- project links and grid ---------- */
+  const projectLinks = p => [
+    p.category === "Android App" && p.androidLink ? `<a class="play-link" href="${esc(p.androidLink)}" target="_blank" rel="noopener noreferrer" data-no-view>View on Google Play</a>` : "",
+    p.category === "Website" && p.websiteLink ? `<a class="play-link" href="${esc(p.websiteLink)}" target="_blank" rel="noopener noreferrer" data-no-view>Visit website</a>` : "",
+    p.category === "Endpoint Management" && p.endpointLink ? `<a class="play-link" href="${esc(p.endpointLink)}" target="_blank" rel="noopener noreferrer" data-no-view>View endpoint project</a>` : ""
+  ].join("");
+  const viewerLinks = p => [
+    p.category === "Android App" && p.androidLink ? `<a class="btn solid" href="${esc(p.androidLink)}" target="_blank" rel="noopener noreferrer">View on Google Play</a>` : "",
+    p.category === "Website" && p.websiteLink ? `<a class="btn solid" href="${esc(p.websiteLink)}" target="_blank" rel="noopener noreferrer">Visit website</a>` : "",
+    p.category === "Endpoint Management" && p.endpointLink ? `<a class="btn solid" href="${esc(p.endpointLink)}" target="_blank" rel="noopener noreferrer">View endpoint project</a>` : ""
+  ].join(" ");
   function renderGrid() {
     $("grid").innerHTML = projects.map(p => `
       <article class="pcard" data-id="${esc(p.id)}">
         <div class="img" style="background-image:url('${esc(p.photos?.[0] || "")}')"></div>
-        <div class="b"><small>${esc(p.category)}</small><h3>${esc(p.name)}</h3><p>${esc(p.description || "")}</p>
-        ${p.category === "Android App" && p.androidLink ? `<a class="play-link" href="${esc(p.androidLink)}" target="_blank" rel="noopener noreferrer" data-no-view>View on Google Play</a>` : ""}
-        </div>
+        <div class="b"><small>${esc(p.category)}</small><h3>${esc(p.name)}</h3><p>${esc(p.description || "")}</p>${projectLinks(p)}</div>
       </article>`).join("");
     $("emptyMsg").classList.toggle("hidden", projects.length > 0);
   }
@@ -73,7 +76,7 @@
     const c = e.target.closest(".pcard"); if (!c) return;
     const p = projects.find(x => x.id === c.dataset.id); if (!p || !p.photos?.length) return;
     const m = document.createElement("div"); m.className = "modal viewer";
-    m.innerHTML = `<div class="box wide"><div class="row between"><h3>${esc(p.name)}</h3><button class="x">&times;</button></div>${p.photos.map(ph => `<img src="${esc(ph)}" alt="">`).join("")}<p>${esc(p.description || "")}</p>${p.category === "Android App" && p.androidLink ? `<a class="btn solid" href="${esc(p.androidLink)}" target="_blank" rel="noopener noreferrer">View on Google Play</a>` : ""}</div>`;
+    m.innerHTML = `<div class="box wide"><div class="row between"><h3>${esc(p.name)}</h3><button class="x">&times;</button></div>${p.photos.map(ph => `<img src="${esc(ph)}" alt="">`).join("")}<p>${esc(p.description || "")}</p>${viewerLinks(p)}</div>`;
     m.onclick = ev => { if (ev.target === m || ev.target.className === "x") m.remove(); };
     document.body.appendChild(m);
   };
@@ -100,12 +103,20 @@
   $("adminBtn").onclick = openAdmin;
 
   /* ---------- dashboard ---------- */
-  const save = async () => { const r = await api("projects", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(projects) }); projects = r.projects; refresh(); drawList(); };
+  const save = async () => {
+    const r = await api("projects", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(projects) });
+    projects = r.projects; refresh(); drawList();
+  };
   function openAdmin() { clearForm(); drawList(); open("adminModal"); }
-  function updateAndroidField() { $("androidLinkWrap").classList.toggle("hidden", $("pcat").value !== "Android App"); }
-  $("pcat").onchange = updateAndroidField;
+  function updateLinkFields() {
+    const category = $("pcat").value;
+    $("androidLinkWrap").classList.toggle("hidden", category !== "Android App");
+    $("websiteLinkWrap").classList.toggle("hidden", category !== "Website");
+    $("endpointLinkWrap").classList.toggle("hidden", category !== "Endpoint Management");
+  }
+  $("pcat").onchange = updateLinkFields;
   function drawThumbs() { $("thumbs").innerHTML = pending.map((p, i) => `<div style="background-image:url('${esc(p)}')"><button type="button" data-i="${i}">&times;</button></div>`).join(""); }
-  $("thumbs").onclick = e => { if (e.target.dataset.i) { pending.splice(+e.target.dataset.i, 1); drawThumbs(); } };
+  $("thumbs").onclick = e => { if (e.target.dataset.i !== undefined) { pending.splice(+e.target.dataset.i, 1); drawThumbs(); } };
   $("pfiles").onchange = async e => {
     const files = [...e.target.files]; e.target.value = "";
     $("saveBtn").disabled = true; const old = $("saveBtn").textContent;
@@ -119,32 +130,48 @@
     } catch (err) { alert(err.message); }
     $("saveBtn").disabled = false; $("saveBtn").textContent = old;
   };
-  function clearForm() { $("projForm").reset(); $("pid").value = ""; $("androidLink").value = ""; pending = []; drawThumbs(); updateAndroidField(); $("saveBtn").textContent = "Save project"; }
+  function clearForm() {
+    $("projForm").reset(); $("pid").value = "";
+    $("pandroidlink").value = ""; $("pwebsitelink").value = ""; $("pendpointlink").value = "";
+    pending = []; drawThumbs(); updateLinkFields(); $("saveBtn").textContent = "Save project";
+  }
   $("resetForm").onclick = clearForm;
   $("projForm").onsubmit = async e => {
-    e.preventEventDefault();
+    e.preventDefault();
     const id = $("pid").value || ("p" + Date.now());
     const category = $("pcat").value;
-    const androidLink = category === "Android App" ? $("pandroidlink").value.trim() : "";
-    const rec = { id, name: $("pname").value.trim(), category, androidLink, description: $("pdesc").value.trim(), photos: [...pending], slide: $("pslide").checked };
+    const rec = {
+      id, name: $("pname").value.trim(), category,
+      androidLink: category === "Android App" ? $("pandroidlink").value.trim() : "",
+      websiteLink: category === "Website" ? $("pwebsitelink").value.trim() : "",
+      endpointLink: category === "Endpoint Management" ? $("pendpointlink").value.trim() : "",
+      description: $("pdesc").value.trim(), photos: [...pending], slide: $("pslide").checked
+    };
+    const previous = projects;
     const i = projects.findIndex(p => p.id === id);
+    projects = [...projects];
     i >= 0 ? projects[i] = rec : projects.unshift(rec);
-    try { await save(); clearForm(); } catch (err) { alert(err.message); }
+    try { await save(); clearForm(); } catch (err) { projects = previous; refresh(); drawList(); alert(err.message); }
   };
   function drawList() {
     $("plist").innerHTML = projects.map(p => `
       <div class="it"><div><b>${esc(p.name)}</b><br><span>${esc(p.category)} · ${p.photos?.length || 0} photo(s)</span></div>
-      <div><button data-e="${esc(p.id)}">Edit</button><button data-d="${esc(p.id)}">Delete</button></div></div>`).join("") || "<p class='empty'>No projects yet.</p>";
+      <div><button type="button" data-e="${esc(p.id)}">Edit</button><button type="button" data-d="${esc(p.id)}">Delete</button></div></div>`).join("") || "<p class='empty'>No projects yet.</p>";
   }
   $("plist").onclick = async e => {
     const ed = e.target.dataset.e, del = e.target.dataset.d;
     if (ed) {
-      const p = projects.find(x => x.id === ed);
-      $("pid").value = p.id; $("pname").value = p.name; $("pcat").value = p.category; $("pandroidlink").value = p.androidLink || ""; $("pdesc").value = p.description || "";
-      $("pslide").checked = p.slide !== false; pending = [...(p.photos || [])]; updateAndroidField(); drawThumbs(); $("saveBtn").textContent = "Update project";
+      const p = projects.find(x => x.id === ed); if (!p) return;
+      $("pid").value = p.id; $("pname").value = p.name; $("pcat").value = p.category;
+      $("pandroidlink").value = p.androidLink || ""; $("pwebsitelink").value = p.websiteLink || ""; $("pendpointlink").value = p.endpointLink || "";
+      $("pdesc").value = p.description || ""; $("pslide").checked = p.slide !== false;
+      pending = [...(p.photos || [])]; updateLinkFields(); drawThumbs(); $("saveBtn").textContent = "Update project";
       $("projForm").scrollIntoView({ behavior: "smooth" });
     }
-    if (del && confirm("Delete this project?")) { projects = projects.filter(x => x.id !== del); try { await save(); } catch (err) { alert(err.message); } }
+    if (del && confirm("Delete this project?")) {
+      const previous = projects; projects = projects.filter(x => x.id !== del);
+      try { await save(); } catch (err) { projects = previous; refresh(); drawList(); alert(err.message); }
+    }
   };
 
   /* ---------- misc / start ---------- */
